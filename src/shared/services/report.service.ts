@@ -25,6 +25,8 @@ export type ReportIssueCode =
   | 'INTERFACE_ERROR'
   | 'OTHER'
 
+export type ReportStatus = 'OPEN' | 'RESOLVED' | 'DISMISSED'
+
 export interface UserReportDto {
   id: number
   userId: number
@@ -36,12 +38,19 @@ export interface UserReportDto {
   issueCode: ReportIssueCode | string
   reason: string
   createdAt: string
+  status: ReportStatus | string
+  resolvedAt: string | null
+  resolvedBy: number | null
+  resolutionNote: string | null
+  targetLessonId: number | null
+  targetLabel: string | null
 }
 
 export interface UserReportFilter {
   entityType?: ReportEntityType | ''
   categoryCode?: ReportCategoryCode | ''
   issueCode?: ReportIssueCode | ''
+  status?: ReportStatus | ''
   userId?: number
   entityId?: number
   search?: string
@@ -58,6 +67,35 @@ export interface UserReportPageRequest {
 export interface UserReportPageResult {
   data: UserReportDto[]
   meta: PageMeta
+}
+
+export interface RegenerateVocabAudioRequest {
+  vocabIds?: number[]
+  fromReports?: boolean
+  dryRun?: boolean
+}
+
+export interface RegenerateVocabAudioItem {
+  vocabId: number
+  word: string | null
+  reading: string | null
+  ttsText: string | null
+  status: string
+  reason: string | null
+  aiAudioUrl: string | null
+  reportsToResolve: number
+}
+
+export interface RegenerateVocabAudioResult {
+  requested: number
+  succeeded: number
+  skipped: number
+  failed: number
+  dryRun: number
+  unresolvedLessonLevelReports: number
+  reportsResolved: number
+  unresolvableReports: number
+  items: RegenerateVocabAudioItem[]
 }
 
 export const REPORT_ENTITY_TYPES: { value: ReportEntityType | ''; label: string }[] = [
@@ -95,6 +133,13 @@ export const REPORT_ISSUE_CODES: { value: ReportIssueCode | ''; label: string }[
   { value: 'OTHER', label: 'Other' },
 ]
 
+export const REPORT_STATUSES: { value: ReportStatus | ''; label: string }[] = [
+  { value: '', label: 'All statuses' },
+  { value: 'OPEN', label: 'Open' },
+  { value: 'RESOLVED', label: 'Resolved' },
+  { value: 'DISMISSED', label: 'Dismissed' },
+]
+
 async function unwrapPage(
   promise: Promise<{ data: ApiResponse<UserReportDto[]> }>,
 ): Promise<UserReportPageResult> {
@@ -118,11 +163,28 @@ export const reportService = {
           entityType: filter?.entityType || undefined,
           categoryCode: filter?.categoryCode || undefined,
           issueCode: filter?.issueCode || undefined,
+          status: filter?.status || undefined,
           userId: filter?.userId || undefined,
           entityId: filter?.entityId || undefined,
           search: filter?.search?.trim() || undefined,
         },
       }),
     )
+  },
+
+  async setStatus(id: number, status: ReportStatus, note?: string): Promise<UserReportDto> {
+    const res = await http.post<ApiResponse<UserReportDto>>(`/api/v1/admin/reports/${id}/status`, {
+      status,
+      note,
+    })
+    return res.data.data
+  },
+
+  async regenerateVocabAudio(payload: RegenerateVocabAudioRequest): Promise<RegenerateVocabAudioResult> {
+    const res = await http.post<ApiResponse<RegenerateVocabAudioResult>>(
+      '/api/admin/audio/regenerate-vocab',
+      payload,
+    )
+    return res.data.data
   },
 }

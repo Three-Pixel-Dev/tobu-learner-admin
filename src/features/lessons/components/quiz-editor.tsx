@@ -9,6 +9,7 @@ import { type AudioSourceType } from '@/shared/services/lesson.service'
 
 export interface QuizDraft {
   key: string
+  id?: number | null
   mondai: string
   prompt: string
   audioUrl: string | null
@@ -166,6 +167,7 @@ export function QuizEditor({ items, onChange }: QuizEditorProps) {
             ...items,
             {
               key: newKey(),
+              id: null,
               mondai: '',
               prompt: '',
               audioUrl: null,

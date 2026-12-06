@@ -1,4 +1,5 @@
 import { useState } from 'react'
+
 import { audioService, type AudioSourceType } from '@/shared/services/lesson.service'
 
 interface AudioSourceSelectorProps {
@@ -7,8 +8,9 @@ interface AudioSourceSelectorProps {
   transcript?: string | null
   audioUrl?: string | null
   aiAudioUrl?: string | null
-  onAiAudioGenerated?: (result: { url: string; filename: string }) => void
+  onAiAudioGenerated?: (result: { url: string; filename: string; ttsText?: string }) => void
   targetFilename?: string
+  mode?: 'dialogue' | 'vocab'
 }
 
 export function AudioSourceSelector({
@@ -19,35 +21,50 @@ export function AudioSourceSelector({
   aiAudioUrl,
   onAiAudioGenerated,
   targetFilename,
+  mode = 'dialogue',
 }: AudioSourceSelectorProps) {
   const currentType = value || 'AUDIO_FILE'
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [localAiUrl, setLocalAiUrl] = useState<string | null>(null)
+  const [ttsText, setTtsText] = useState<string | null>(null)
 
   const effectiveAiAudioUrl = aiAudioUrl || localAiUrl
 
   const handleGenerateAi = async () => {
     if (!transcript || !transcript.trim()) {
-      setError('Please provide a transcript before generating AI audio.')
+      setError(mode === 'vocab' ? 'Fill Reading (kana) first' : 'Please provide a transcript before generating AI audio.')
       return
     }
     setGenerating(true)
     setError(null)
     try {
+      if (mode === 'vocab') {
+        const res = await audioService.generateAiVocabAudio(transcript.trim(), targetFilename)
+        const generatedUrl = res.url
+        const generatedFilename = res.originalFilename || 'ai_audio.mp3'
+        setLocalAiUrl(generatedUrl)
+        setTtsText(res.ttsText ?? null)
+        if (onAiAudioGenerated) {
+          onAiAudioGenerated({ url: generatedUrl, filename: generatedFilename, ttsText: res.ttsText ?? undefined })
+        } else {
+          onChange('AI_GENERATED')
+        }
+        return
+      }
       const res = await audioService.generateAiDialogueAudio(transcript.trim(), targetFilename)
       const generatedUrl = res.url
-      const generatedFilename = res.originalFilename || res.filename || 'ai_audio.mp3'
-
+        const generatedFilename = res.originalFilename || 'ai_audio.mp3'
       setLocalAiUrl(generatedUrl)
-
       if (onAiAudioGenerated) {
         onAiAudioGenerated({ url: generatedUrl, filename: generatedFilename })
       } else {
         onChange('AI_GENERATED')
       }
-    } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || 'Failed to generate AI audio')
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to generate AI audio'
+      const responseMessage = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      setError(responseMessage || message)
     } finally {
       setGenerating(false)
     }
@@ -64,7 +81,6 @@ export function AudioSourceSelector({
         </span>
       </div>
 
-      {/* Mode Segment Switcher */}
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
@@ -106,7 +122,6 @@ export function AudioSourceSelector({
         </button>
       </div>
 
-      {/* Mode Details & AI Trigger */}
       <div className="pt-2 border-t border-sky-200/60 text-xs">
         {currentType === 'AUDIO_FILE' && (
           <div className="flex items-center justify-between text-slate-600">
@@ -122,13 +137,16 @@ export function AudioSourceSelector({
         {currentType === 'AI_GENERATED' && (
           <div className="space-y-2">
             <div className="flex items-center justify-between text-slate-600">
-              <span>ElevenLabs Multi-Voice AI Dialogue MP3:</span>
+              <span>ElevenLabs AI Audio:</span>
               {effectiveAiAudioUrl ? (
                 <audio controls src={effectiveAiAudioUrl} className="h-8 max-w-[200px]" />
               ) : (
                 <span className="text-amber-600 font-medium">No AI audio generated yet</span>
               )}
             </div>
+            {ttsText && (
+              <div className="text-[11px] text-muted-foreground">Read as: {ttsText}</div>
+            )}
             <button
               type="button"
               disabled={generating || !transcript || !transcript.trim()}
@@ -143,7 +161,7 @@ export function AudioSourceSelector({
               ) : (
                 <>
                   <span>✨</span>
-                  <span>Generate Audio with AI</span>
+                  <span>Generate vocab audio (kana)</span>
                 </>
               )}
             </button>
@@ -156,7 +174,6 @@ export function AudioSourceSelector({
           </div>
         )}
 
-        {/* Generate Button visible if user is not in AI_GENERATED mode yet */}
         {currentType !== 'AI_GENERATED' && transcript && transcript.trim() && (
           <div className="mt-2 pt-2 border-t border-sky-100 flex items-center justify-between">
             <span className="text-slate-500">Dialogue transcript detected!</span>

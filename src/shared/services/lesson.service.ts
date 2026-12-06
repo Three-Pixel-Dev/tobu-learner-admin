@@ -94,6 +94,7 @@ export interface LessonDetailDto {
   questions: QuestionDto[]
   createdAt: string
   updatedAt: string
+  contentUpdatedAt?: string | null
 }
 
 export interface LessonPageResult {
@@ -112,6 +113,7 @@ export interface UpdateLessonPayload {
 
 export interface SaveLessonContentPayload {
   vocabs: Array<{
+    id?: number | null
     word: string
     reading?: string | null
     mmMeaning?: string | null
@@ -120,11 +122,13 @@ export interface SaveLessonContentPayload {
     audioFilename?: string | null
   }>
   grammars: Array<{
+    id?: number | null
     pattern: string
     mmDescription?: string | null
     enDescription?: string | null
     audioUrl?: string | null
     examples?: Array<{
+      id?: number | null
       japaneseText: string
       mmTranslation?: string | null
       audioUrl?: string | null
@@ -133,6 +137,7 @@ export interface SaveLessonContentPayload {
     }>
   }>
   questions: Array<{
+    id?: number | null
     questionType?: string
     mondai?: string | null
     prompt: string
@@ -273,10 +278,25 @@ export interface GenerateAiAudioResponse {
   filename?: string
 }
 
+export interface GenerateAiVocabAudioResponse {
+  url: string
+  originalFilename?: string
+  contentType?: string
+  ttsText?: string
+}
+
 export const audioService = {
   async generateAiDialogueAudio(transcript: string, targetFilename?: string): Promise<GenerateAiAudioResponse> {
     const res = await http.post<ApiResponse<GenerateAiAudioResponse>>('/api/admin/audio/generate-ai-dialogue', {
       transcript,
+      targetFilename,
+    })
+    return res.data.data
+  },
+
+  async generateAiVocabAudio(reading: string, targetFilename?: string): Promise<GenerateAiVocabAudioResponse> {
+    const res = await http.post<ApiResponse<GenerateAiVocabAudioResponse>>('/api/admin/audio/generate-ai-vocab', {
+      reading,
       targetFilename,
     })
     return res.data.data

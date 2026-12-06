@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { getApiErrorMessage } from '@/app/api/http-client'
@@ -41,72 +41,158 @@ export function LessonEditorPage() {
   const [audioZipOpen, setAudioZipOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [hydratedId, setHydratedId] = useState<number | null>(null)
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false)
+  const [staleBanner, setStaleBanner] = useState(false)
+  const lastSyncedUpdatedAtRef = useRef<string | null>(null)
 
   const lesson = detailQuery.data
 
   useEffect(() => {
-    if (!lesson || hydratedId === lesson.id) return
-    setTitle(lesson.title)
-    setVocabs(
-      lesson.vocabs.map((v, index) => ({
-        key: draftKey('v', v.id, index),
-        word: v.word ?? '',
-        reading: v.reading ?? '',
-        mmMeaning: v.mmMeaning ?? '',
-        enMeaning: v.enMeaning ?? '',
-        audioUrl: v.audioUrl ?? null,
-        audioFilename: v.audioFilename ?? null,
-        aiAudioUrl: v.aiAudioUrl ?? null,
-        aiAudioFilename: v.aiAudioFilename ?? null,
-        audioSourceType: v.audioSourceType ?? 'AUDIO_FILE',
-      })),
-    )
-    setGrammars(
-      lesson.grammars.map((g, index) => ({
-        key: draftKey('g', g.id, index),
-        pattern: g.pattern ?? '',
-        mmDescription: g.mmDescription ?? '',
-        enDescription: g.enDescription ?? '',
-        examples: (g.examples ?? []).map((ex, ei) => ({
-          key: draftKey('ge', ex.id, ei),
-          japaneseText: ex.japaneseText ?? '',
-          mmTranslation: ex.mmTranslation ?? '',
-          audioUrl: ex.audioUrl ?? null,
-          audioFilename: ex.audioFilename ?? null,
-          aiAudioUrl: ex.aiAudioUrl ?? null,
-          aiAudioFilename: ex.aiAudioFilename ?? null,
-          audioSourceType: ex.audioSourceType ?? 'AUDIO_FILE',
+    if (!lesson) return
+    const updatedAt = lesson.contentUpdatedAt ?? lesson.updatedAt ?? null
+    if (hydratedId !== lesson.id) {
+      setTitle(lesson.title)
+      setVocabs(
+        lesson.vocabs.map((v, index) => ({
+          key: draftKey('v', v.id, index),
+          id: v.id ?? null,
+          word: v.word ?? '',
+          reading: v.reading ?? '',
+          mmMeaning: v.mmMeaning ?? '',
+          enMeaning: v.enMeaning ?? '',
+          audioUrl: v.audioUrl ?? null,
+          audioFilename: v.audioFilename ?? null,
+          aiAudioUrl: v.aiAudioUrl ?? null,
+          aiAudioFilename: v.aiAudioFilename ?? null,
+          audioSourceType: v.audioSourceType ?? 'AUDIO_FILE',
         })),
-      })),
-    )
-    setQuizzes(
-      lesson.questions.map((q, index) => ({
-        key: draftKey('q', q.id, index),
-        mondai: q.mondai ?? '',
-        prompt: q.prompt ?? '',
-        audioUrl: q.audioUrl ?? null,
-        audioFilename: q.audioFilename ?? null,
-        aiAudioUrl: q.aiAudioUrl ?? null,
-        aiAudioFilename: q.aiAudioFilename ?? null,
-        audioSourceType: q.audioSourceType ?? 'AUDIO_FILE',
-        transcript: q.transcript ?? '',
-        choices: (q.choices?.length
-          ? q.choices
-          : [
-              { id: null, choiceText: '', correct: true },
-              { id: null, choiceText: '', correct: false },
-            ]
-        ).map((c, ci) => ({
-          key: draftKey('c', c.id, ci),
-          choiceText: c.choiceText ?? '',
-          correct: Boolean(c.correct),
+      )
+      setGrammars(
+        lesson.grammars.map((g, index) => ({
+          key: draftKey('g', g.id, index),
+          id: g.id ?? null,
+          pattern: g.pattern ?? '',
+          mmDescription: g.mmDescription ?? '',
+          enDescription: g.enDescription ?? '',
+          examples: (g.examples ?? []).map((ex, ei) => ({
+            key: draftKey('ge', ex.id, ei),
+            id: ex.id ?? null,
+            japaneseText: ex.japaneseText ?? '',
+            mmTranslation: ex.mmTranslation ?? '',
+            audioUrl: ex.audioUrl ?? null,
+            audioFilename: ex.audioFilename ?? null,
+            aiAudioUrl: ex.aiAudioUrl ?? null,
+            aiAudioFilename: ex.aiAudioFilename ?? null,
+            audioSourceType: ex.audioSourceType ?? 'AUDIO_FILE',
+          })),
         })),
-        explainMm: q.explainMm ?? '',
-        explainEn: q.explainEn ?? '',
-      })),
-    )
-    setHydratedId(lesson.id)
-  }, [lesson, hydratedId])
+      )
+      setQuizzes(
+        lesson.questions.map((q, index) => ({
+          key: draftKey('q', q.id, index),
+          id: q.id ?? null,
+          mondai: q.mondai ?? '',
+          prompt: q.prompt ?? '',
+          audioUrl: q.audioUrl ?? null,
+          audioFilename: q.audioFilename ?? null,
+          aiAudioUrl: q.aiAudioUrl ?? null,
+          aiAudioFilename: q.aiAudioFilename ?? null,
+          audioSourceType: q.audioSourceType ?? 'AUDIO_FILE',
+          transcript: q.transcript ?? '',
+          choices: (q.choices?.length
+            ? q.choices
+            : [
+                { id: null, choiceText: '', correct: true },
+                { id: null, choiceText: '', correct: false },
+              ]
+          ).map((c, ci) => ({
+            key: draftKey('c', c.id, ci),
+            choiceText: c.choiceText ?? '',
+            correct: Boolean(c.correct),
+          })),
+          explainMm: q.explainMm ?? '',
+          explainEn: q.explainEn ?? '',
+        })),
+      )
+      setHydratedId(lesson.id)
+      setHasUnsavedEdits(false)
+      setStaleBanner(false)
+      lastSyncedUpdatedAtRef.current = updatedAt
+      return
+    }
+    if (updatedAt && lastSyncedUpdatedAtRef.current && updatedAt !== lastSyncedUpdatedAtRef.current) {
+      if (hasUnsavedEdits) {
+        setStaleBanner(true)
+      }
+      else {
+        setTitle(lesson.title)
+        setVocabs(
+          lesson.vocabs.map((v, index) => ({
+            key: draftKey('v', v.id, index),
+            id: v.id ?? null,
+            word: v.word ?? '',
+            reading: v.reading ?? '',
+            mmMeaning: v.mmMeaning ?? '',
+            enMeaning: v.enMeaning ?? '',
+            audioUrl: v.audioUrl ?? null,
+            audioFilename: v.audioFilename ?? null,
+            aiAudioUrl: v.aiAudioUrl ?? null,
+            aiAudioFilename: v.aiAudioFilename ?? null,
+            audioSourceType: v.audioSourceType ?? 'AUDIO_FILE',
+          })),
+        )
+        setGrammars(
+          lesson.grammars.map((g, index) => ({
+            key: draftKey('g', g.id, index),
+            id: g.id ?? null,
+            pattern: g.pattern ?? '',
+            mmDescription: g.mmDescription ?? '',
+            enDescription: g.enDescription ?? '',
+            examples: (g.examples ?? []).map((ex, ei) => ({
+              key: draftKey('ge', ex.id, ei),
+              id: ex.id ?? null,
+              japaneseText: ex.japaneseText ?? '',
+              mmTranslation: ex.mmTranslation ?? '',
+              audioUrl: ex.audioUrl ?? null,
+              audioFilename: ex.audioFilename ?? null,
+              aiAudioUrl: ex.aiAudioUrl ?? null,
+              aiAudioFilename: ex.aiAudioFilename ?? null,
+              audioSourceType: ex.audioSourceType ?? 'AUDIO_FILE',
+            })),
+          })),
+        )
+        setQuizzes(
+          lesson.questions.map((q, index) => ({
+            key: draftKey('q', q.id, index),
+            id: q.id ?? null,
+            mondai: q.mondai ?? '',
+            prompt: q.prompt ?? '',
+            audioUrl: q.audioUrl ?? null,
+            audioFilename: q.audioFilename ?? null,
+            aiAudioUrl: q.aiAudioUrl ?? null,
+            aiAudioFilename: q.aiAudioFilename ?? null,
+            audioSourceType: q.audioSourceType ?? 'AUDIO_FILE',
+            transcript: q.transcript ?? '',
+            choices: (q.choices?.length
+              ? q.choices
+              : [
+                  { id: null, choiceText: '', correct: true },
+                  { id: null, choiceText: '', correct: false },
+                ]
+            ).map((c, ci) => ({
+              key: draftKey('c', c.id, ci),
+              choiceText: c.choiceText ?? '',
+              correct: Boolean(c.correct),
+            })),
+            explainMm: q.explainMm ?? '',
+            explainEn: q.explainEn ?? '',
+          })),
+        )
+        lastSyncedUpdatedAtRef.current = updatedAt
+        setStaleBanner(false)
+      }
+    }
+  }, [lesson, hydratedId, hasUnsavedEdits])
 
   const tabs = useMemo(
     () => [
@@ -145,6 +231,7 @@ export function LessonEditorPage() {
           vocabs: vocabs
             .filter((v) => v.word.trim())
             .map((v) => ({
+              id: v.id ?? null,
               word: v.word.trim(),
               reading: v.reading.trim() || null,
               mmMeaning: v.mmMeaning.trim() || null,
@@ -158,12 +245,14 @@ export function LessonEditorPage() {
           grammars: grammars
             .filter((g) => g.pattern.trim())
             .map((g) => ({
+              id: g.id ?? null,
               pattern: g.pattern.trim(),
               mmDescription: g.mmDescription.trim() || null,
               enDescription: g.enDescription.trim() || null,
               examples: g.examples
                 .filter((ex) => ex.japaneseText.trim())
                 .map((ex, ei) => ({
+                  id: ex.id ?? null,
                   japaneseText: ex.japaneseText.trim(),
                   mmTranslation: ex.mmTranslation.trim() || null,
                   audioUrl: ex.audioUrl,
@@ -177,6 +266,7 @@ export function LessonEditorPage() {
           questions: quizzes
             .filter((q) => q.prompt.trim())
             .map((q, index) => ({
+              id: q.id ?? null,
               questionType: 'MULTIPLE_CHOICE',
               mondai: q.mondai.trim() || null,
               prompt: q.prompt.trim(),
@@ -201,9 +291,13 @@ export function LessonEditorPage() {
       if (andPublish && !lesson.published) {
         await publishMutation.mutateAsync({ id: lesson.id, published: true })
         setToast('Lesson published.')
-      } else {
+      }
+      else {
         setToast('Lesson saved.')
       }
+      setHasUnsavedEdits(false)
+      setStaleBanner(false)
+      lastSyncedUpdatedAtRef.current = lesson.contentUpdatedAt ?? lesson.updatedAt ?? null
     } catch (err) {
       setToast(getApiErrorMessage(err, 'Could not save lesson.'))
     }
@@ -241,6 +335,25 @@ export function LessonEditorPage() {
         }`}
       />
 
+      {staleBanner ? (
+        <div className="mb-[14px] flex flex-wrap items-center justify-between gap-[10px] rounded-[12px] border border-[#F59E0B] bg-warning-soft px-[14px] py-[10px] text-[12.5px] font-semibold text-warning-foreground">
+          <span>This lesson was updated elsewhere (e.g. audio regenerated). Reload before saving.</span>
+          <div className="flex gap-[8px]">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                lastSyncedUpdatedAtRef.current = null
+                setStaleBanner(false)
+                void detailQuery.refetch()
+              }}
+            >
+              Reload
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <Panel className="mb-[16px]">
         <label className="mb-[6px] block text-[12.5px] font-semibold" htmlFor="editor-title">
           Lesson title
@@ -255,9 +368,33 @@ export function LessonEditorPage() {
 
       <Panel>
         <Tabs items={tabs} value={tab} onValueChange={setTab} className="mb-[16px]" />
-        {tab === 'vocab' ? <VocabEditor items={vocabs} onChange={setVocabs} /> : null}
-        {tab === 'grammar' ? <GrammarEditor items={grammars} onChange={setGrammars} /> : null}
-        {tab === 'quiz' ? <QuizEditor items={quizzes} onChange={setQuizzes} /> : null}
+        {tab === 'vocab' ? (
+          <VocabEditor
+            items={vocabs}
+            onChange={(items) => {
+              setHasUnsavedEdits(true)
+              setVocabs(items)
+            }}
+          />
+        ) : null}
+        {tab === 'grammar' ? (
+          <GrammarEditor
+            items={grammars}
+            onChange={(items) => {
+              setHasUnsavedEdits(true)
+              setGrammars(items)
+            }}
+          />
+        ) : null}
+        {tab === 'quiz' ? (
+          <QuizEditor
+            items={quizzes}
+            onChange={(items) => {
+              setHasUnsavedEdits(true)
+              setQuizzes(items)
+            }}
+          />
+        ) : null}
       </Panel>
 
       <LessonAudioZipUploadModal

@@ -4,25 +4,33 @@ import { getApiErrorMessage } from '@/app/api/http-client'
 import { PageHeader } from '@/components/common/page-header'
 import { SearchBox } from '@/components/common/search-box'
 import { TablePagination } from '@/components/common/table-pagination'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Panel } from '@/components/ui/panel'
 import { Select } from '@/components/ui/select'
 import { ReportsSkeleton } from '@/features/reports/components/reports-skeleton'
-import { useUserReportsPageQuery } from '@/shared/queries/report.query'
+import {
+  useRegenerateVocabAudioMutation,
+  useSetReportStatusMutation,
+  useUserReportsPageQuery,
+} from '@/shared/queries/report.query'
 import {
   REPORT_CATEGORY_CODES,
   REPORT_ENTITY_TYPES,
   REPORT_ISSUE_CODES,
+  REPORT_STATUSES,
+  type RegenerateVocabAudioResult,
   type ReportCategoryCode,
   type ReportEntityType,
   type ReportIssueCode,
+  type ReportStatus,
   type UserReportDto,
 } from '@/shared/services/report.service'
 import { cn } from '@/util/cn'
 import { formatRelativeTime } from '@/util/relative-time'
 
 const ROW_GRID =
-  'grid grid-cols-[0.5fr_1.2fr_0.9fr_0.7fr_0.7fr_2fr] items-center gap-[10px] px-[14px] py-[11px] text-[12.5px] max-lg:grid-cols-1'
+  'grid grid-cols-[0.5fr_1.2fr_0.9fr_0.9fr_0.7fr_0.7fr_2fr] items-center gap-[10px] px-[14px] py-[11px] text-[12.5px] max-lg:grid-cols-1'
 
 function entityTypeLabel(code: string): string {
   return REPORT_ENTITY_TYPES.find((item) => item.value === code)?.label ?? code
@@ -36,6 +44,24 @@ function categoryLabel(code: string | null): string {
 function issueLabel(code: string | null | undefined): string {
   if (!code) return '—'
   return REPORT_ISSUE_CODES.find((item) => item.value === code)?.label ?? code
+}
+
+function statusBadge(status: ReportStatus | string | undefined): string {
+  const label = (status ?? 'OPEN') as ReportStatus
+  return REPORT_STATUSES.find((o) => o.value === label)?.label ?? label
+}
+
+function statusClass(status: ReportStatus | string | undefined): string {
+  switch (status) {
+    case 'OPEN':
+      return 'bg-warning-soft px-[8px] py-[3px] text-[11px] font-semibold text-warning-foreground'
+    case 'RESOLVED':
+      return 'bg-success-soft px-[8px] py-[3px] text-[11px] font-semibold text-success-foreground'
+    case 'DISMISSED':
+      return 'bg-muted px-[8px] py-[3px] text-[11px] font-semibold text-muted-foreground'
+    default:
+      return 'bg-muted px-[8px] py-[3px] text-[11px] font-semibold text-muted-foreground'
+  }
 }
 
 function formatTarget(row: UserReportDto): string {
@@ -52,15 +78,61 @@ function formatReportSubtitle(total: number | undefined): string {
   return `${formatted} report${total === 1 ? '' : 's'} from learners`
 }
 
+function itemResultsTable(result: RegenerateVocabAudioResult): React.ReactElement {
+  return (
+    <div className="space-y-[10px] text-[12px]">
+      <div className="flex flex-wrap gap-[10px] text-muted-foreground">
+        <span>Requested: {result.requested}</span>
+        <span>Succeeded: {result.succeeded}</span>
+        <span>Skipped: {result.skipped}</span>
+        <span>Failed: {result.failed}</span>
+        <span>Reports resolved: {result.reportsResolved}</span>
+        <span>Unresolvable reports: {result.unresolvableReports}</span>
+        {result.unresolvedLessonLevelReports > 0 ? (
+          <span>Lesson-level reports open: {result.unresolvedLessonLevelReports}</span>
+        ) : null}
+      </div>
+      <div className="overflow-hidden rounded-[10px] border border-border/60">
+        <div className="grid grid-cols-[1fr_1fr_1.2fr_0.8fr_1.2fr] gap-[8px] border-b border-border/60 bg-muted/50 px-[10px] py-[8px] text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground">
+          <span>Word</span>
+          <span>Reading</span>
+          <span>Text</span>
+          <span>Status</span>
+          <span>Reports</span>
+        </div>
+        {result.items.map((item) => (
+          <div
+            key={item.vocabId}
+            className="grid grid-cols-[1fr_1fr_1.2fr_0.8fr_1.2fr] gap-[8px] px-[10px] py-[8px] text-[12px]"
+          >
+            <span>{item.word || '—'}</span>
+            <span className="text-muted-foreground">{item.reading || '—'}</span>
+            <span className="text-muted-foreground">{item.ttsText || '—'}</span>
+            <span>{item.status}</span>
+            <span>{item.reportsToResolve}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function ReportsPage() {
   const [search, setSearch] = useState('')
   const [entityType, setEntityType] = useState<ReportEntityType | ''>('')
   const [categoryCode, setCategoryCode] = useState<ReportCategoryCode | ''>('')
   const [issueCode, setIssueCode] = useState<ReportIssueCode | ''>('')
+  const [status, setStatus] = useState<ReportStatus | ''>('OPEN')
   const [userIdInput, setUserIdInput] = useState('')
   const [entityIdInput, setEntityIdInput] = useState('')
   const [pageNumber, setPageNumber] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [dryRunResult, setDryRunResult] = useState<RegenerateVocabAudioResult | null>(null)
+  const [lastRequest, setLastRequest] = useState<{ vocabIds?: number[]; fromReports?: boolean }>({ fromReports: true })
+  const [statusModal, setStatusModal] = useState<{ id: number; status: ReportStatus } | null>(null)
+  const [statusNote, setStatusNote] = useState('')
+  const [modalError, setModalError] = useState<string | null>(null)
+  const [perRowLoading, setPerRowLoading] = useState<Set<number>>(new Set())
 
   const deferredSearch = useDeferredValue(search.trim())
   const parsedUserId = userIdInput.trim() ? Number.parseInt(userIdInput.trim(), 10) : undefined
@@ -77,14 +149,77 @@ export function ReportsPage() {
         entityType: entityType || undefined,
         categoryCode: categoryCode || undefined,
         issueCode: issueCode || undefined,
+        status: status || undefined,
         userId: Number.isFinite(parsedUserId) ? parsedUserId : undefined,
         entityId: Number.isFinite(parsedEntityId) ? parsedEntityId : undefined,
       },
     }),
-    [pageNumber, pageSize, deferredSearch, entityType, categoryCode, issueCode, parsedUserId, parsedEntityId],
+    [pageNumber, pageSize, deferredSearch, entityType, categoryCode, issueCode, status, parsedUserId, parsedEntityId],
   )
 
   const reportsQuery = useUserReportsPageQuery(request)
+  const setStatusMutation = useSetReportStatusMutation()
+  const regenerateMutation = useRegenerateVocabAudioMutation()
+
+  const handleSetStatus = async (id: number, next: ReportStatus, note?: string) => {
+    setPerRowLoading((prev) => new Set(prev).add(id))
+    setModalError(null)
+    try {
+      await setStatusMutation.mutateAsync({ id, status: next, note })
+      setStatusModal(null)
+      setStatusNote('')
+      void reportsQuery.refetch()
+    } catch (err) {
+      setModalError(getApiErrorMessage(err, 'Failed to update report status.'))
+    } finally {
+      setPerRowLoading((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  const runDryRun = async () => {
+    setModalError(null)
+    setLastRequest({ fromReports: true })
+    try {
+      const result = await regenerateMutation.mutateAsync({ fromReports: true, dryRun: true })
+      setDryRunResult(result)
+    } catch (err) {
+      setModalError(getApiErrorMessage(err, 'Failed to run dry-run preview.'))
+    }
+  }
+
+  const confirmRegenerate = async () => {
+    setModalError(null)
+    try {
+      const result = await regenerateMutation.mutateAsync({ ...lastRequest, dryRun: false })
+      setDryRunResult(result)
+      void reportsQuery.refetch()
+    } catch (err) {
+      setModalError(getApiErrorMessage(err, 'Failed to regenerate vocab audio.'))
+    }
+  }
+
+  const regenerateSingle = async (row: UserReportDto) => {
+    if (row.entityId == null) return
+    setPerRowLoading((prev) => new Set(prev).add(row.id))
+    setModalError(null)
+    setLastRequest({ vocabIds: [row.entityId] })
+    try {
+      const preview = await regenerateMutation.mutateAsync({ vocabIds: [row.entityId], dryRun: true })
+      setDryRunResult(preview)
+    } catch (err) {
+      setModalError(getApiErrorMessage(err, 'Failed to preview regeneration.'))
+    } finally {
+      setPerRowLoading((prev) => {
+        const next = new Set(prev)
+        next.delete(row.id)
+        return next
+      })
+    }
+  }
 
   if (reportsQuery.isLoading && !reportsQuery.data) {
     return <ReportsSkeleton />
@@ -172,6 +307,23 @@ export function ReportsPage() {
         </label>
 
         <label className="flex min-w-[100px] flex-col gap-[4px] text-[11px] font-semibold text-muted-foreground">
+          Status
+          <Select
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value as ReportStatus | '')
+              setPageNumber(1)
+            }}
+          >
+            {REPORT_STATUSES.map((option) => (
+              <option key={option.value || 'all'} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+
+        <label className="flex min-w-[100px] flex-col gap-[4px] text-[11px] font-semibold text-muted-foreground">
           User ID
           <Input
             inputMode="numeric"
@@ -206,6 +358,17 @@ export function ReportsPage() {
           }}
           className="min-w-[200px] flex-1"
         />
+
+        <Button
+          type="button"
+          onClick={() => {
+            setDryRunResult(null)
+            void runDryRun()
+          }}
+          disabled={regenerateMutation.isPending}
+        >
+          {regenerateMutation.isPending ? 'Previewing…' : 'Regenerate reported vocab audio'}
+        </Button>
       </div>
 
       <Panel className="overflow-hidden p-0">
@@ -231,6 +394,7 @@ export function ReportsPage() {
               <span role="columnheader">ID</span>
               <span role="columnheader">Reporter</span>
               <span role="columnheader">Target</span>
+              <span role="columnheader">Status</span>
               <span role="columnheader">Type</span>
               <span role="columnheader">When</span>
               <span role="columnheader">Reason</span>
@@ -268,6 +432,15 @@ export function ReportsPage() {
 
                   <div>
                     <span className="mr-[6px] text-[10px] font-bold uppercase text-muted-foreground lg:hidden">
+                      Status
+                    </span>
+                    <span className={cn('inline-flex rounded-full', statusClass(row.status))}>
+                      {statusBadge(row.status)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="mr-[6px] text-[10px] font-bold uppercase text-muted-foreground lg:hidden">
                       Type
                     </span>
                     <span className="inline-flex rounded-full bg-muted px-[8px] py-[3px] text-[11px] font-semibold">
@@ -298,6 +471,68 @@ export function ReportsPage() {
                       <p className="m-0 mt-[6px] text-[12px] text-muted-foreground">—</p>
                     )}
                   </div>
+
+                  <div className="text-right">
+                    <span className="mr-[6px] text-[10px] font-bold uppercase text-muted-foreground lg:hidden">
+                      Actions
+                    </span>
+                    <div className="flex items-center gap-[4px]">
+                      {row.status === 'OPEN' ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="md"
+                            variant="ghost"
+                            disabled={perRowLoading.has(row.id)}
+                            onClick={() => {
+                              setStatusModal({ id: row.id, status: 'RESOLVED' })
+                              setStatusNote('')
+                            }}
+                          >
+                            Resolve
+                          </Button>
+                          <Button
+                            type="button"
+                            size="md"
+                            variant="ghost"
+                            disabled={perRowLoading.has(row.id)}
+                            onClick={() => {
+                              setStatusModal({ id: row.id, status: 'DISMISSED' })
+                              setStatusNote('')
+                            }}
+                          >
+                            Dismiss
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="md"
+                          variant="ghost"
+                          disabled={perRowLoading.has(row.id)}
+                          onClick={() => {
+                            setStatusModal({ id: row.id, status: 'OPEN' })
+                            setStatusNote('')
+                          }}
+                        >
+                          Reopen
+                        </Button>
+                      )}
+                      {row.entityType === 'VOCAB' && row.entityId != null && (
+                        <Button
+                          type="button"
+                          size="md"
+                          variant="ghost"
+                          disabled={perRowLoading.has(row.id)}
+                          onClick={() => {
+                            void regenerateSingle(row)
+                          }}
+                        >
+                          Regenerate
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -317,6 +552,70 @@ export function ReportsPage() {
           setPageNumber(1)
         }}
       />
+
+      {dryRunResult ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-[20px]">
+          <div className="w-full max-w-[760px] rounded-[14px] border border-border/60 bg-background p-[18px] shadow-lg">
+            <div className="mb-[12px] flex items-center justify-between">
+              <h3 className="m-0 text-[15px] font-semibold">
+                {dryRunResult.dryRun > 0 ? 'Dry-run preview' : 'Regeneration result'}
+              </h3>
+              <div className="flex gap-[8px]">
+                {dryRunResult.dryRun > 0 ? (
+                  <Button type="button" onClick={() => void confirmRegenerate()} disabled={regenerateMutation.isPending}>
+                    {regenerateMutation.isPending ? 'Running…' : 'Confirm'}
+                  </Button>
+                ) : null}
+                <Button type="button" variant="ghost" onClick={() => setDryRunResult(null)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+            {modalError ? (
+              <p className="mb-[10px] rounded-[10px] border border-[#FCA5A5] bg-destructive-soft px-[10px] py-[6px] text-[12px] font-semibold text-destructive">
+                {modalError}
+              </p>
+            ) : null}
+            {itemResultsTable(dryRunResult)}
+          </div>
+        </div>
+      ) : null}
+
+      {statusModal ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-[20px]">
+          <div className="w-full max-w-[420px] rounded-[14px] border border-border/60 bg-background p-[18px] shadow-lg">
+            <h3 className="m-0 mb-[10px] text-[15px] font-semibold">
+              {statusModal.status === 'RESOLVED'
+                ? 'Resolve report'
+                : statusModal.status === 'DISMISSED'
+                  ? 'Dismiss report'
+                  : 'Reopen report'}
+              {' '}#{statusModal.id}
+            </h3>
+            <label className="mb-[10px] flex flex-col gap-[4px] text-[12px] font-semibold text-muted-foreground">
+              Note (optional)
+              <Input value={statusNote} onChange={(event) => setStatusNote(event.target.value)} />
+            </label>
+            {modalError ? (
+              <p className="mb-[10px] rounded-[10px] border border-[#FCA5A5] bg-destructive-soft px-[10px] py-[6px] text-[12px] font-semibold text-destructive">
+                {modalError}
+              </p>
+            ) : null}
+            <div className="flex justify-end gap-[8px]">
+              <Button type="button" variant="ghost" onClick={() => setStatusModal(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void handleSetStatus(statusModal.id, statusModal.status, statusNote || undefined)}
+                disabled={setStatusMutation.isPending}
+              >
+                {setStatusMutation.isPending ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   )
 }
