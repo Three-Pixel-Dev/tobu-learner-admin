@@ -7,6 +7,7 @@ import { type AudioSourceType } from '@/shared/services/lesson.service'
 
 export interface GrammarExampleDraft {
   key: string
+  id?: number | null
   japaneseText: string
   mmTranslation: string
   audioUrl: string | null
@@ -18,6 +19,7 @@ export interface GrammarExampleDraft {
 
 export interface GrammarDraft {
   key: string
+  id?: number | null
   pattern: string
   mmDescription: string
   enDescription: string
@@ -181,6 +183,7 @@ export function GrammarEditor({ items, onChange }: GrammarEditorProps) {
                     ...item.examples,
                     {
                       key: newKey('ge'),
+                      id: null,
                       japaneseText: '',
                       mmTranslation: '',
                       audioUrl: null,
@@ -202,6 +205,7 @@ export function GrammarEditor({ items, onChange }: GrammarEditorProps) {
             ...items,
             {
               key: newKey('g'),
+              id: null,
               pattern: '',
               mmDescription: '',
               enDescription: '',

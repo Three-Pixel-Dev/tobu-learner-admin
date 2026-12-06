@@ -7,6 +7,7 @@ import { type AudioSourceType } from '@/shared/services/lesson.service'
 
 export interface VocabDraft {
   key: string
+  id?: number | null
   word: string
   reading: string
   mmMeaning: string
@@ -85,7 +86,8 @@ export function VocabEditor({ items, onChange }: VocabEditorProps) {
             <AudioSourceSelector
               value={item.audioSourceType}
               onChange={(audioSourceType) => update(index, { audioSourceType })}
-              transcript={item.reading || item.word}
+              mode="vocab"
+              transcript={item.reading}
               audioUrl={item.audioUrl}
               aiAudioUrl={item.aiAudioUrl}
               onAiAudioGenerated={({ url, filename }) =>
@@ -100,7 +102,7 @@ export function VocabEditor({ items, onChange }: VocabEditorProps) {
         onClick={() =>
           onChange([
             ...items,
-            { key: newKey(), word: '', reading: '', mmMeaning: '', enMeaning: '', audioUrl: null, audioFilename: null },
+            { key: newKey(), id: null, word: '', reading: '', mmMeaning: '', enMeaning: '', audioUrl: null, audioFilename: null },
           ])
         }
       >
