@@ -80,8 +80,8 @@ function formatReportSubtitle(total: number | undefined): string {
 
 function itemResultsTable(result: RegenerateVocabAudioResult): React.ReactElement {
   return (
-    <div className="space-y-[10px] text-[12px]">
-      <div className="flex flex-wrap gap-[10px] text-muted-foreground">
+    <div className="flex min-h-0 flex-1 flex-col gap-[10px] text-[12px]">
+      <div className="flex shrink-0 flex-wrap gap-[10px] text-muted-foreground">
         <span>Requested: {result.requested}</span>
         <span>Succeeded: {result.succeeded}</span>
         <span>Skipped: {result.skipped}</span>
@@ -92,23 +92,25 @@ function itemResultsTable(result: RegenerateVocabAudioResult): React.ReactElemen
           <span>Lesson-level reports open: {result.unresolvedLessonLevelReports}</span>
         ) : null}
       </div>
-      <div className="overflow-hidden rounded-[10px] border border-border/60">
-        <div className="grid grid-cols-[1fr_1fr_1.2fr_0.8fr_1.2fr] gap-[8px] border-b border-border/60 bg-muted/50 px-[10px] py-[8px] text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground">
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-[10px] border border-border/60">
+        <div className="sticky top-0 grid grid-cols-[1fr_1fr_1.2fr_0.8fr_1.2fr_0.6fr] gap-[8px] border-b border-border/60 bg-muted px-[10px] py-[8px] text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground">
           <span>Word</span>
           <span>Reading</span>
           <span>Text</span>
           <span>Status</span>
+          <span>Reason</span>
           <span>Reports</span>
         </div>
         {result.items.map((item) => (
           <div
             key={item.vocabId}
-            className="grid grid-cols-[1fr_1fr_1.2fr_0.8fr_1.2fr] gap-[8px] px-[10px] py-[8px] text-[12px]"
+            className="grid grid-cols-[1fr_1fr_1.2fr_0.8fr_1.2fr_0.6fr] gap-[8px] px-[10px] py-[8px] text-[12px]"
           >
             <span>{item.word || '—'}</span>
             <span className="text-muted-foreground">{item.reading || '—'}</span>
             <span className="text-muted-foreground">{item.ttsText || '—'}</span>
             <span>{item.status}</span>
+            <span className="break-words text-muted-foreground">{item.reason || '—'}</span>
             <span>{item.reportsToResolve}</span>
           </div>
         ))}
@@ -555,8 +557,8 @@ export function ReportsPage() {
 
       {dryRunResult ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-[20px]">
-          <div className="w-full max-w-[760px] rounded-[14px] border border-border/60 bg-background p-[18px] shadow-lg">
-            <div className="mb-[12px] flex items-center justify-between">
+          <div className="flex max-h-[calc(100vh-40px)] w-full max-w-[860px] flex-col rounded-[14px] border border-border/60 bg-background p-[18px] shadow-lg">
+            <div className="mb-[12px] flex shrink-0 items-center justify-between">
               <h3 className="m-0 text-[15px] font-semibold">
                 {dryRunResult.dryRun > 0 ? 'Dry-run preview' : 'Regeneration result'}
               </h3>
